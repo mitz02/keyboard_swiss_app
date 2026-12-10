@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="shared_products" path="shared_products/" />
+    <cache-path name="receipts" path="receipts/" />
+    <cache-path name="snap_pay" path="snap_pay/" />
+    <files-path name="app_files" path="." />
+    <external-files-path name="ext_files" path="." />
+</paths>

@@ -25,10 +25,20 @@ expo-env.d.ts
 npm-debug.*
 yarn-debug.*
 yarn-error.*
+autolink-debug.txt
 
-# macOS
+# logs
+*.log
+logs/
+
+# macOS / Windows
 .DS_Store
+Thumbs.db
 *.pem
+
+# editors
+.idea/
+*.swp
 
 # local env files
 .env*.local
@@ -40,4 +50,7 @@ example
 
 # generated native folders
 /ios
-/android
+# /android is tracked so EAS Build compiles custom Kotlin InputMethodService
+/android/.gradle/
+/android/build/
+/android/app/build/
