@@ -26,6 +26,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { KeyboardView } from '@/components/keyboard/KeyboardView';
 import { StarterOnboardingModal } from '@/components/onboarding/StarterOnboardingModal';
+import { SignInScreen } from '@/components/auth/SignInScreen';
 import { KEYBOARD_THEMES } from '@/constants/keyboardTheme';
 import {
   computeAvailability,
@@ -63,6 +64,7 @@ import {
   loadKeyboardSettings,
   saveKeyboardSettings,
 } from '@/services/settingsService';
+import { supabase } from '@/services/supabase';
 import {
   ChatMessage,
   ClipboardEntry,
@@ -193,7 +195,25 @@ export default function KeyboardPrototypeScreen() {
   const [undoAutocorrect, setUndoAutocorrect] =
     useState<UndoAutocorrectState | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
+  const [signedIn, setSignedIn] = useState(false);
   const lastSuggestionsRef = useRef<PredictionCandidate[]>([]);
+
+  useEffect(() => {
+    let mounted = true;
+    void supabase.auth.getSession().then(({ data }) => {
+      if (!mounted) return;
+      setSignedIn(Boolean(data.session));
+      setAuthReady(true);
+    });
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (mounted) setSignedIn(Boolean(session));
+    });
+    return () => {
+      mounted = false;
+      sub.subscription.unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     if (SHOW_STARTER_ONBOARDING) {
@@ -766,6 +786,14 @@ export default function KeyboardPrototypeScreen() {
     },
     [],
   );
+
+  if (!authReady) {
+    return <View style={{ flex: 1, backgroundColor: '#0F172A' }} />;
+  }
+
+  if (!signedIn) {
+    return <SignInScreen />;
+  }
 
   return (
     <SafeAreaView

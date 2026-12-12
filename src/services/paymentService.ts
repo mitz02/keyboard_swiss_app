@@ -1,14 +1,14 @@
 import { BankOption, PlatformAccount } from '@/types/keyboard';
 
 export const NIGERIAN_BANKS: BankOption[] = [
-  { id: 'opay', name: 'OPay', shortCode: 'OPY', color: '#00B875' },
-  { id: 'gtb', name: 'GTBank', shortCode: 'GTB', color: '#EA580C' },
-  { id: 'access', name: 'Access Bank', shortCode: 'ACC', color: '#0284C7' },
-  { id: 'zenith', name: 'Zenith Bank', shortCode: 'ZEN', color: '#DC2626' },
-  { id: 'uba', name: 'UBA', shortCode: 'UBA', color: '#B91C1C' },
-  { id: 'first', name: 'First Bank', shortCode: 'FBN', color: '#1D4ED8' },
-  { id: 'moniepoint', name: 'Moniepoint', shortCode: 'MNP', color: '#2563EB' },
-  { id: 'kuda', name: 'Kuda Bank', shortCode: 'KUD', color: '#7C3AED' },
+  { id: 'opay', name: 'OPay', shortCode: 'OPY', code: '999992', color: '#00B875' },
+  { id: 'gtb', name: 'GTBank', shortCode: 'GTB', code: '058', color: '#EA580C' },
+  { id: 'access', name: 'Access Bank', shortCode: 'ACC', code: '044', color: '#0284C7' },
+  { id: 'zenith', name: 'Zenith Bank', shortCode: 'ZEN', code: '057', color: '#DC2626' },
+  { id: 'uba', name: 'UBA', shortCode: 'UBA', code: '033', color: '#B91C1C' },
+  { id: 'first', name: 'First Bank', shortCode: 'FBN', code: '011', color: '#1D4ED8' },
+  { id: 'moniepoint', name: 'Moniepoint', shortCode: 'MNP', code: '50515', color: '#2563EB' },
+  { id: 'kuda', name: 'Kuda Bank', shortCode: 'KUD', code: '50211', color: '#7C3AED' },
 ];
 
 export const PLATFORM_ACCOUNTS: PlatformAccount[] = [

@@ -21,6 +21,7 @@ const TOOLBAR_ITEMS: ToolbarItem[] = [
   { id: 'debt', label: 'Debt', icon: 'account-cash-outline' },
   { id: 'receipt', label: 'Receipt', icon: 'receipt-text-outline' },
   { id: 'send_money', label: 'Pay', icon: 'cash-fast' },
+  { id: 'wallet', label: 'Wallet', icon: 'wallet-outline' },
   { id: 'airtime', label: 'Airtime', icon: 'cellphone-wireless' },
   { id: 'quick_replies', label: 'Replies', icon: 'flash-outline' },
   { id: 'voice', label: 'Voice', icon: 'microphone-outline' },

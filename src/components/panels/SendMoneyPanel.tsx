@@ -1,6 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Animated,
   Pressable,
   ScrollView,
@@ -13,13 +14,18 @@ import {
 import { PanelHeader } from '@/components/common/PanelHeader';
 import { KeyboardPalette } from '@/constants/keyboardTheme';
 import {
+  ApiError,
+  createTransfer,
+  getBalance,
+  lookupAccount,
+} from '@/services/paymentsApi';
+import {
   buildQrMatrix,
   formatPaymentReceipt,
   formatVoicePaymentReceipt,
   NIGERIAN_BANKS,
   parseVoicePaymentCommand,
   QUICK_SEND_AMOUNTS,
-  resolveMockBankAccount,
   VoicePaymentTransfer,
 } from '@/services/paymentService';
 
@@ -140,8 +146,15 @@ export function SendMoneyPanel({
   const [note, setNote] = useState('');
 
   // Bank transfer state (OPay-style)
-  const [accountNumber, setAccountNumber] = useState('8034567890');
+  const [accountNumber, setAccountNumber] = useState('');
   const [selectedBankId, setSelectedBankId] = useState('opay');
+
+  // Real payments state
+  const [walletBalance, setWalletBalance] = useState<number | null>(null);
+  const [lookupName, setLookupName] = useState<string | null>(null);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
 
   // Voice pay state
   const [voiceActive, setVoiceActive] = useState(false);
@@ -266,13 +279,48 @@ export function SendMoneyPanel({
   const selectedBank =
     NIGERIAN_BANKS.find((b) => b.id === selectedBankId) ?? NIGERIAN_BANKS[0];
 
-  const resolvedBankName = useMemo(() => {
-    const matched = RECENT_BENEFICIARIES.find(
-      (b) => b.accountNumber === accountNumber && b.bankId === selectedBankId,
-    );
-    if (matched) return matched.name.toUpperCase();
-    return resolveMockBankAccount(accountNumber, selectedBank.name);
-  }, [accountNumber, selectedBankId, selectedBank.name]);
+  const resolvedBankName = lookupName;
+
+  useEffect(() => {
+    void getBalance()
+      .then((b) => setWalletBalance(b.balanceNaira))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const digits = accountNumber.replace(/\D/g, '');
+    const isValid = digits.length === 10;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      if (cancelled) return;
+      if (!isValid) {
+        setLookupName(null);
+        setLookupError(null);
+        return;
+      }
+      setLookupError(null);
+      lookupAccount(selectedBank.code, digits)
+        .then((res) => {
+          if (cancelled) return;
+          const name = res.account?.account_name;
+          if (name) {
+            setLookupName(name);
+          } else {
+            setLookupName(null);
+            setLookupError('Account not found');
+          }
+        })
+        .catch((e) => {
+          if (cancelled) return;
+          setLookupName(null);
+          setLookupError(e instanceof ApiError ? e.message : 'Account lookup failed');
+        });
+    }, isValid ? 500 : 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [accountNumber, selectedBank.code]);
 
   const qrMatrix = useMemo(
     () => buildQrMatrix(`KORA:KR7X:${parsedAmount}:${note}`),
@@ -330,6 +378,53 @@ export function SendMoneyPanel({
         note: note.trim() || undefined,
       }),
     );
+  };
+
+  const handleBankTransfer = async () => {
+    if (!resolvedBankName || parsedAmount <= 0 || sending) return;
+    setSending(true);
+    setSendError(null);
+    try {
+      const result = await createTransfer({
+        amountNaira: parsedAmount,
+        bankCode: selectedBank.code,
+        accountNumber,
+        accountName: resolvedBankName,
+        remark: note.trim() || undefined,
+      });
+      if (typeof result.balanceNaira === 'number') {
+        setWalletBalance(result.balanceNaira);
+      }
+      const status = result.transfer.status;
+      const statusLine =
+        status === 'success'
+          ? 'Transfer Successful'
+          : status === 'pending'
+            ? 'Transfer Pending Confirmation'
+            : `Transfer ${status}`;
+      setReceiptText(
+        [
+          `Status: ${statusLine}`,
+          `To: ${resolvedBankName}`,
+          `Bank: ${selectedBank.name} • ${accountNumber}`,
+          `Amount: ₦${parsedAmount.toLocaleString('en-NG')}`,
+          `Ref: ${result.transfer.transactionReference}`,
+          typeof result.balanceNaira === 'number'
+            ? `Wallet balance: ₦${result.balanceNaira.toLocaleString('en-NG')}`
+            : null,
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      );
+    } catch (e) {
+      setSendError(
+        e instanceof ApiError || e instanceof Error
+          ? e.message
+          : 'Transfer failed',
+      );
+    } finally {
+      setSending(false);
+    }
   };
 
   const containerStyle = panelHeight
@@ -1123,7 +1218,10 @@ export function SendMoneyPanel({
 
   // MODE 3: NORMAL BANK TRANSFER — Full Page, OPay-Style Design
   const renderBankMode = () => {
-    const canPay = Boolean(resolvedBankName) && parsedAmount > 0;
+    const tenDigits = accountNumber.replace(/\D/g, '').length === 10;
+    const canPay = Boolean(resolvedBankName) && parsedAmount > 0 && !sending;
+    const insufficient =
+      walletBalance !== null && parsedAmount > walletBalance;
     return (
       <View style={styles.bankWrapper}>
         <ScrollView
@@ -1277,7 +1375,11 @@ export function SendMoneyPanel({
               })}
             </View>
 
-            {resolvedBankName ? (
+            {lookupError ? (
+              <Text style={[styles.helperText, { color: '#DC2626' }]}>
+                {lookupError}
+              </Text>
+            ) : resolvedBankName ? (
               <View style={styles.opayVerifiedBanner}>
                 <MaterialCommunityIcons
                   name="check-circle"
@@ -1294,6 +1396,19 @@ export function SendMoneyPanel({
                   </Text>
                   <Text style={styles.opayVerifiedBank}>
                     {selectedBank.name} • {accountNumber}
+                  </Text>
+                </View>
+              </View>
+            ) : tenDigits ? (
+              <View style={styles.opayVerifiedBanner}>
+                <ActivityIndicator size="small" color={OPAY_GREEN} />
+                <View style={{ flex: 1 }}>
+                  <Text
+                    style={[
+                      styles.opayVerifiedName,
+                      { color: palette.textPrimary },
+                    ]}>
+                    Checking account…
                   </Text>
                 </View>
               </View>
@@ -1344,35 +1459,62 @@ export function SendMoneyPanel({
             </Text>
             <Text style={styles.opayFeeValue}>₦0.00 (Free)</Text>
           </View>
+          {walletBalance !== null ? (
+            <View style={styles.opayFeeRow}>
+              <Text style={[styles.opayFeeLabel, { color: palette.textMuted }]}>
+                Wallet Balance
+              </Text>
+              <Text
+                style={[
+                  styles.opayFeeValue,
+                  { color: insufficient ? '#DC2626' : OPAY_GREEN },
+                ]}>
+                ₦{walletBalance.toLocaleString('en-NG')}
+                {insufficient ? ' · insufficient' : ''}
+              </Text>
+            </View>
+          ) : null}
+          {sendError ? (
+            <Text
+              style={{
+                color: '#DC2626',
+                fontSize: 12,
+                textAlign: 'center',
+                marginBottom: 6,
+              }}>
+              {sendError}
+            </Text>
+          ) : null}
           <Pressable
             disabled={!canPay}
-            onPress={() => {
-              if (!resolvedBankName || parsedAmount <= 0) return;
-              triggerPayment(
-                `${resolvedBankName} (${selectedBank.name} • ${accountNumber})`,
-                'Bank Transfer',
-                parsedAmount,
-              );
-            }}
+            onPress={() => void handleBankTransfer()}
             style={({ pressed }) => [
               styles.primaryBtn,
               {
-                backgroundColor: canPay
-                  ? pressed
-                    ? '#009E63'
-                    : OPAY_GREEN
-                  : palette.keyModifierBg,
+                backgroundColor: sending
+                  ? '#009E63'
+                  : canPay
+                    ? pressed
+                      ? '#009E63'
+                      : OPAY_GREEN
+                    : palette.keyModifierBg,
               },
             ]}>
-            <Text
-              style={[
-                styles.primaryBtnText,
-                { color: canPay ? '#FFFFFF' : palette.textMuted },
-              ]}>
-              {canPay
-                ? `Send ₦${parsedAmount.toLocaleString('en-NG')}`
-                : 'Enter Account & Amount'}
-            </Text>
+            {sending ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Text
+                style={[
+                  styles.primaryBtnText,
+                  { color: canPay ? '#FFFFFF' : palette.textMuted },
+                ]}>
+                {canPay
+                  ? `Send ₦${parsedAmount.toLocaleString('en-NG')}`
+                  : tenDigits && !lookupError
+                    ? 'Verifying Account…'
+                    : 'Enter Account & Amount'}
+              </Text>
+            )}
           </Pressable>
         </View>
       </View>

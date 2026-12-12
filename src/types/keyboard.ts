@@ -15,6 +15,7 @@ export type ToolbarPanelId =
   | 'catalogue'
   | 'airtime'
   | 'send_money'
+  | 'wallet'
   | 'receipt'
   | 'stock'
   | 'debt'
@@ -53,6 +54,8 @@ export interface BankOption {
   id: string;
   name: string;
   shortCode: string;
+  /** NIBSS/NIP bank code used by Squad for lookup & transfers. */
+  code: string;
   color: string;
 }
 

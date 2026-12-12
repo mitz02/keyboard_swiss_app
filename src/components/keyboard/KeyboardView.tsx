@@ -49,6 +49,7 @@ import { MenuToolsPanel } from '@/components/panels/MenuToolsPanel';
 import { QuickRepliesPanel } from '@/components/panels/QuickRepliesPanel';
 import { ReceiptGeneratorPanel } from '@/components/panels/ReceiptGeneratorPanel';
 import { SendMoneyPanel, type PayMode } from '@/components/panels/SendMoneyPanel';
+import { WalletPanel } from '@/components/panels/WalletPanel';
 import { SettingsPanel } from '@/components/panels/SettingsPanel';
 import { StockManagerPanel } from '@/components/panels/StockManagerPanel';
 import { VoicePanel } from '@/components/panels/VoicePanel';
@@ -487,6 +488,14 @@ export function KeyboardView({
             onModeChange={setPayMode}
             onInsertToChat={(text) => onInsertText(text, false)}
             onBackToKeyboard={() => handleSelectPanel('none')}
+          />
+        );
+      case 'wallet':
+        return (
+          <WalletPanel
+            palette={palette}
+            onInsertToChat={(text) => onInsertText(text, false)}
+            onBackToKeyboard={() => onSelectPanel('none')}
           />
         );
       case 'receipt':
