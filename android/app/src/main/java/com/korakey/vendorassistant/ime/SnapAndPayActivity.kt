@@ -176,12 +176,7 @@ class SnapAndPayActivity : Activity() {
                 radiusDp = 12f, rippleColor = palette.keyPressedBg
             )
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            setOnClickListener {
-                val i = Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*" }
-                startActivityForResult(
-                    Intent.createChooser(i, "Select Bank Details Image"), REQ_GALLERY
-                )
-            }
+            setOnClickListener { launchPicker() }
         })
         col.addView(srcRow)
 
@@ -309,6 +304,22 @@ class SnapAndPayActivity : Activity() {
 
         root.addView(col)
         setContentView(root)
+
+        // Deep-links from the keyboard open the source straight away; this
+        // screen (Snap Photo / Pick Image) is the fallback if the user cancels.
+        when {
+            intent.getBooleanExtra("auto_camera", false) ->
+                window.decorView.post { ensureCameraPermissionThenLaunch() }
+            intent.getBooleanExtra("auto_pick", false) ->
+                window.decorView.post { launchPicker() }
+        }
+    }
+
+    private fun launchPicker() {
+        val i = Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*" }
+        startActivityForResult(
+            Intent.createChooser(i, "Select Bank Details Image"), REQ_GALLERY
+        )
     }
 
     private fun applySystemBars() {

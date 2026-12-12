@@ -43,6 +43,17 @@ class KoraKeyVendorPanels(
     private val onRenderKeyboard: (LinearLayout, KoraPalette) -> Unit = { _, _ -> },
     private val onSetInlineEdit: (android.widget.EditText?) -> Unit = {}
 ) {
+    // Debt Tracker panel — created once so form/filter state survives rebuilds
+    private val debtPanel = KoraDebtPanel(
+        context = context,
+        onInsertText = onInsertText,
+        onBackToKeys = onBackToKeys,
+        onOpenTools = onOpenTools,
+        onRebuild = onRebuild,
+        onSetInlineEdit = onSetInlineEdit,
+        onRenderKeyboard = onRenderKeyboard
+    )
+
     // Receipt state
     private var receiptDelivery = 2500
     private var receiptTab = "preview" // preview, customize
@@ -1844,7 +1855,15 @@ class KoraKeyVendorPanels(
                     marginEnd = if (isLastInRow) 0 else dp(8f)
                     bottomMargin = dp(8f)
                 }
-                setOnClickListener { setPayMode(ids[i]) }
+                setOnClickListener {
+                    setPayMode(ids[i])
+                    // Scan & Snap jump straight into the camera — no intermediate
+                    // screen. Cancelling lands on the two source options.
+                    when (ids[i]) {
+                        "qr" -> launchQrScanner("auto_camera")
+                        "snap" -> launchSnapOcr("auto_camera")
+                    }
+                }
                 val iconBox = LinearLayout(context).apply {
                     gravity = Gravity.CENTER
                     background = KoraKeyTheme.roundedBox(context, palette.accentSoft, radiusDp = 12f)
@@ -2593,11 +2612,12 @@ class KoraKeyVendorPanels(
         })
     }
 
-    /** Opens the existing Snap & Pay camera / gallery OCR flow. */
-    private fun launchSnapOcr() {
+    /** Opens the existing Snap & Pay camera / gallery OCR flow; [autoAction] is "auto_camera" or "auto_pick". */
+    private fun launchSnapOcr(autoAction: String? = null) {
         KoraKeyPrefs.setPendingReturnPanel(context, "send_money")
         context.startActivity(Intent(context, SnapAndPayActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (autoAction != null) putExtra(autoAction, true)
         })
     }
 
@@ -2613,7 +2633,7 @@ class KoraKeyVendorPanels(
                 elevation = dp(4f).toFloat()
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) }
                 isClickable = true
-                setOnClickListener { launchSnapOcr() }
+                setOnClickListener { launchSnapOcr("auto_camera") }
             }
             val iconChip = LinearLayout(context).apply {
                 gravity = Gravity.CENTER
@@ -2652,6 +2672,17 @@ class KoraKeyVendorPanels(
                 layoutParams = LinearLayout.LayoutParams(dp(26f), dp(26f)).apply { marginStart = dp(8f) }
             })
             col.addView(takePhoto)
+            col.addView(TextView(context).apply {
+                text = KoraIcons.spanned(context, "image-fill", "  Choose from Gallery", 14f)
+                textSize = 13.5f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setTextColor(palette.keyText)
+                setPadding(dp(12f), dp(13f), dp(12f), dp(13f))
+                background = KoraKeyTheme.roundedBox(context, palette.keyModifierBg, palette.border, radiusDp = 12f, rippleColor = palette.keyPressedBg)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8f) }
+                setOnClickListener { launchSnapOcr("auto_pick") }
+            })
         } else {
             addDetectedCard(col, palette, "PHOTO CAPTURED", target.first, target.second, target.third, "Snap to Pay", "Retake")
         }
@@ -4109,58 +4140,7 @@ class KoraKeyVendorPanels(
 
     // ==================== 6. DEBT TRACKER PANEL ====================
     fun renderDebtPanel(body: LinearLayout, palette: KoraPalette, panelHeightPx: Int) {
-        body.addView(makeHeader("Debt Tracker", palette))
-        val scroll = ScrollView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-        }
-        val col = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12f), dp(10f), dp(12f), dp(14f))
-        }
-        val entries = listOf(
-            Triple("Amina Bello", 18500, "Due Today • Ankara Tote Bag"),
-            Triple("Chidi Okafor", 32000, "2 days overdue • Wireless Earbuds"),
-            Triple("Zara Danjuma", 9500, "Due Friday • Silk Scarf")
-        )
-        for ((name, amt, note) in entries) {
-            val card = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
-                background = KoraKeyTheme.roundedBox(context, palette.cardBg, palette.border, radiusDp = 10f)
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(7f) }
-            }
-            val info = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            }
-            info.addView(TextView(context).apply {
-                text = "$name — ${naira(amt)}"
-                textSize = 13f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(palette.keyText)
-            })
-            info.addView(TextView(context).apply {
-                text = note
-                textSize = 11f
-                setTextColor(palette.textSecondary)
-            })
-            card.addView(info)
-            card.addView(TextView(context).apply {
-                text = "Remind"
-                textSize = 11.5f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(palette.accentText)
-                setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
-                background = KoraKeyTheme.roundedBox(context, palette.accent, radiusDp = 8f)
-                setOnClickListener {
-                    onInsertText("Hello $name 👋, gentle reminder regarding your pending balance of ${naira(amt)} ($note). Thank you! 🙏")
-                }
-            })
-            col.addView(card)
-        }
-        scroll.addView(col)
-        body.addView(scroll)
+        debtPanel.render(body, palette)
     }
 
 }

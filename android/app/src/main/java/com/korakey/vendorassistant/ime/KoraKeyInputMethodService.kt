@@ -21,6 +21,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -106,6 +107,12 @@ class KoraKeyInputMethodService : InputMethodService() {
     private var predictionEngine: KoraPredictionEngine? = null
     private var lastAutocorrectOriginal: String? = null
     private var lastAutocorrectCorrected: String? = null
+    /** Last time the user edited the word before the cursor — powers the pause-before-space rule. */
+    private var lastWordActivityAtMs = 0L
+    /** Raw words corrected once this session; retyping one keeps it exactly as typed. */
+    private val sessionAutoCorrectedTypos = HashSet<String>()
+    /** Pause after the last edit of a word beyond which space must not force a correction. */
+    private val pauseBeforeSpaceMs = 1200L
     /** Last rendered suggestion strip contents — skip rebuilds when unchanged (no flicker). */
     private var lastSuggestionSignature: String? = null
 
@@ -771,6 +778,7 @@ class KoraKeyInputMethodService : InputMethodService() {
                     KoraKeyPrefs.setPendingReturnPanel(this@KoraKeyInputMethodService, "send_money")
                     startActivity(Intent(this@KoraKeyInputMethodService, SnapAndPayActivity::class.java).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        putExtra("auto_camera", true)
                     })
                     return@renderToolsPanel
                 }
@@ -1165,8 +1173,9 @@ class KoraKeyInputMethodService : InputMethodService() {
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         v.parent?.requestDisallowInterceptTouchEvent(true)
-                        v.isPressed = true
+                        // Text first — visuals and haptics never delay the commit.
                         onClick()
+                        v.isPressed = true
                         triggerHaptic(this)
                         particleOverlay?.burstAtKey(v, resolvedEffectStyle())
                         if (!isModifier && !isAccent && text.isNotBlank() && text.length <= 2) {
@@ -1287,8 +1296,9 @@ class KoraKeyInputMethodService : InputMethodService() {
     }
 
     private fun commitChar(ch: String) {
+        if (ch != " ") lastWordActivityAtMs = SystemClock.uptimeMillis()
         val inlineEt = activeInlineEditText
-        if ((activePanel == PanelId.VOICE || activePanel == PanelId.SEND_MONEY || activePanel == PanelId.CATALOGUE) && inlineEt != null) {
+        if ((activePanel == PanelId.VOICE || activePanel == PanelId.SEND_MONEY || activePanel == PanelId.CATALOGUE || activePanel == PanelId.DEBT) && inlineEt != null) {
             val start = inlineEt.selectionStart.coerceAtLeast(0)
             val end = inlineEt.selectionEnd.coerceAtLeast(0)
             val lo = minOf(start, end)
@@ -1308,9 +1318,18 @@ class KoraKeyInputMethodService : InputMethodService() {
             if (before.isNotEmpty() && !before.last().isWhitespace() && tokens.isNotEmpty()) {
                 val lastWord = tokens.last()
                 val prevTokens = tokens.dropLast(1)
+                val normLast = lastWord.lowercase(Locale.US)
+                // Respect deliberate input: keep the word as typed when the user
+                // paused before space, or when this exact word was already
+                // corrected once this session (retype = user's choice).
+                val pausedTooLong = SystemClock.uptimeMillis() - lastWordActivityAtMs >= pauseBeforeSpaceMs
+                val keptBefore = sessionAutoCorrectedTypos.contains(normLast)
                 // Gboard-style: replace a confident misspelling on space, with undo chip.
-                val pred = if (settings.showSuggestions && lastWord.length >= 3 &&
-                    lastWord.all { it.isLetter() || it == '\'' || it == '-' }
+                // Known or gated words skip predict() entirely so space stays instant.
+                val pred = if (settings.showSuggestions && !pausedTooLong && !keptBefore &&
+                    lastWord.length >= 3 &&
+                    lastWord.all { it.isLetter() || it == '\'' || it == '-' } &&
+                    predictionEngine?.isKnownWord(lastWord) != true
                 ) {
                     predictionEngine?.predict(before, isSensitiveField = false, sentenceCompletionEnabled = false)
                 } else null
@@ -1320,6 +1339,7 @@ class KoraKeyInputMethodService : InputMethodService() {
                     ic.commitText(ac.text + " ", 1)
                     lastAutocorrectOriginal = lastWord
                     lastAutocorrectCorrected = ac.text
+                    sessionAutoCorrectedTypos.add(normLast)
                     predictionEngine?.learnConfirmedWord(ac.text, prevTokens, before, false)
                     spaceHandled = true
                 } else {
@@ -1353,8 +1373,9 @@ class KoraKeyInputMethodService : InputMethodService() {
     }
 
     private fun performBackspace() {
+        lastWordActivityAtMs = SystemClock.uptimeMillis()
         val inlineEt = activeInlineEditText
-        if ((activePanel == PanelId.VOICE || activePanel == PanelId.SEND_MONEY || activePanel == PanelId.CATALOGUE) && inlineEt != null) {
+        if ((activePanel == PanelId.VOICE || activePanel == PanelId.SEND_MONEY || activePanel == PanelId.CATALOGUE || activePanel == PanelId.DEBT) && inlineEt != null) {
             val start = inlineEt.selectionStart.coerceAtLeast(0)
             val end = inlineEt.selectionEnd.coerceAtLeast(0)
             if (start != end) {
@@ -1378,14 +1399,13 @@ class KoraKeyInputMethodService : InputMethodService() {
                 sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
             }
         }
-        if (activePanel == PanelId.NONE && settings.showSuggestions) {
-            refreshSuggestionStrip()
-        }
+        // Debounced instead of synchronous so held-backspace stays smooth.
+        scheduleSuggestionRefresh()
     }
 
     private fun performEnter() {
         val inlineEt = activeInlineEditText
-        if ((activePanel == PanelId.VOICE || activePanel == PanelId.SEND_MONEY || activePanel == PanelId.CATALOGUE) && inlineEt != null) {
+        if ((activePanel == PanelId.VOICE || activePanel == PanelId.SEND_MONEY || activePanel == PanelId.CATALOGUE || activePanel == PanelId.DEBT) && inlineEt != null) {
             val start = inlineEt.selectionStart.coerceAtLeast(0)
             inlineEt.text.insert(start, "\n")
             return

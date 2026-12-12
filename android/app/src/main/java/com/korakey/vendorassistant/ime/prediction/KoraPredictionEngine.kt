@@ -212,6 +212,17 @@ class KoraPredictionEngine(context: Context) {
         ioExecutor.execute { db.clearAll() }
     }
 
+    /**
+     * Cheap dictionary membership test. The space-key path uses this to skip
+     * [predict] entirely when no autocorrection could possibly apply, keeping
+     * space commits instant.
+     */
+    @Synchronized
+    fun isKnownWord(word: String): Boolean {
+        val lower = word.lowercase(Locale.US)
+        return trie.has(lower) || staticDict?.has(lower) == true || learnedWords.containsKey(lower)
+    }
+
     @Synchronized
     fun predict(
         textBeforeCursor: String,

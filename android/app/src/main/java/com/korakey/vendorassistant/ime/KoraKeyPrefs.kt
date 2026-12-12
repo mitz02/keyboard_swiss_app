@@ -35,6 +35,23 @@ data class KoraQuickReply(
     val category: String
 )
 
+/** A customer credit-sale (debt) record. [dueDateMillis] is epoch ms of the due day (local), null = no due date. */
+data class KoraDebt(
+    val id: String,
+    val customerName: String,
+    val phone: String = "",
+    val itemNote: String = "",
+    val totalNaira: Int = 0,
+    val paidNaira: Int = 0,
+    val dueDateMillis: Long? = null,
+    val alarmEnabled: Boolean = true,
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L
+) {
+    val balanceNaira: Int get() = (totalNaira - paidNaira).coerceAtLeast(0)
+    val isSettled: Boolean get() = balanceNaira <= 0
+}
+
 data class KoraReceiptBrand(
     val businessName: String = "KoraGlow Ventures",
     val tagline: String = "Lagos Fashion & Lifestyle Store",
@@ -72,6 +89,7 @@ object KoraKeyPrefs {
     private const val KEY_SETTINGS = "settings_json"
     private const val KEY_PRODUCTS = "products_json"
     private const val KEY_QUICK_REPLIES = "quick_replies_json"
+    private const val KEY_DEBTS = "debts_json"
     private const val KEY_RECEIPT_BRAND = "receipt_brand_json"
     private const val KEY_RECEIPT_ITEMS = "receipt_items_json"
     private const val KEY_RECEIPT_CUSTOMER = "receipt_customer"
@@ -150,6 +168,54 @@ object KoraKeyPrefs {
             })
         }
         saveProductsJson(context, arr.toString())
+    }
+
+    fun saveDebts(context: Context, debts: List<KoraDebt>) {
+        val arr = JSONArray()
+        for (d in debts) {
+            arr.put(JSONObject().apply {
+                put("id", d.id)
+                put("customerName", d.customerName)
+                put("phone", d.phone)
+                put("itemNote", d.itemNote)
+                put("totalNaira", d.totalNaira)
+                put("paidNaira", d.paidNaira)
+                put("dueDateMillis", d.dueDateMillis ?: -1L)
+                put("alarmEnabled", d.alarmEnabled)
+                put("createdAt", d.createdAt)
+                put("updatedAt", d.updatedAt)
+            })
+        }
+        prefs(context).edit().putString(KEY_DEBTS, arr.toString()).apply()
+    }
+
+    fun getDebts(context: Context): List<KoraDebt> {
+        val raw = prefs(context).getString(KEY_DEBTS, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val list = mutableListOf<KoraDebt>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val due = obj.optLong("dueDateMillis", -1L).takeIf { it > 0L }
+                list.add(
+                    KoraDebt(
+                        id = obj.optString("id"),
+                        customerName = obj.optString("customerName"),
+                        phone = obj.optString("phone"),
+                        itemNote = obj.optString("itemNote"),
+                        totalNaira = obj.optInt("totalNaira", 0),
+                        paidNaira = obj.optInt("paidNaira", 0),
+                        dueDateMillis = due,
+                        alarmEnabled = obj.optBoolean("alarmEnabled", true),
+                        createdAt = obj.optLong("createdAt", 0L),
+                        updatedAt = obj.optLong("updatedAt", 0L)
+                    )
+                )
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     fun setPendingSelectedProductId(context: Context, id: String?) {
