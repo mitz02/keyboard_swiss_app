@@ -18,31 +18,61 @@ const ACCENT = '#00B875';
 const ACCENT_SOFT = 'rgba(0, 184, 117, 0.12)';
 
 export function SignInScreen() {
+  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const canSubmit = email.trim().length > 3 && password.length > 0 && !loading;
+  const isSignUp = mode === 'signup';
+  const canSubmit =
+    email.trim().length > 3 &&
+    password.length >= 6 &&
+    (!isSignUp || fullName.trim().length >= 2) &&
+    !loading;
 
   const handleSignIn = async () => {
     if (!canSubmit) return;
     setLoading(true);
     setError(null);
+    setNotice(null);
     try {
-      const { error: signInError } = await supabase.auth.signInWithPassword({
-        email: email.trim().toLowerCase(),
-        password,
-      });
-      if (signInError) {
-        setError(signInError.message);
+      if (isSignUp) {
+        const { data, error: signUpError } = await supabase.auth.signUp({
+          email: email.trim().toLowerCase(),
+          password,
+          options: { data: { full_name: fullName.trim() } },
+        });
+        if (signUpError) {
+          setError(signUpError.message);
+        } else if (!data.session) {
+          setNotice('Account created — check your email to confirm, then sign in.');
+          setMode('signin');
+        }
+        // With a session, onAuthStateChange flips the app to the signed-in state.
+      } else {
+        const { error: signInError } = await supabase.auth.signInWithPassword({
+          email: email.trim().toLowerCase(),
+          password,
+        });
+        if (signInError) {
+          setError(signInError.message);
+        }
       }
     } catch {
       setError('Could not sign in — check your connection');
     } finally {
       setLoading(false);
     }
+  };
+
+  const switchMode = (next: 'signin' | 'signup') => {
+    setMode(next);
+    setError(null);
+    setNotice(null);
   };
 
   return (
@@ -54,12 +84,39 @@ export function SignInScreen() {
           <View style={styles.logoBadge}>
             <MaterialCommunityIcons name="keyboard" size={30} color={ACCENT} />
           </View>
-          <Text style={styles.title}>KoraKey Vendor</Text>
+          <Text style={styles.title}>
+            {isSignUp ? 'Create your account' : 'KoraKey Vendor'}
+          </Text>
           <Text style={styles.subtitle}>
-            Sign in to use payments, wallet and your business tools
+            {isSignUp
+              ? 'Sign up to accept payments, manage your wallet and business tools'
+              : 'Sign in to use payments, wallet and your business tools'}
           </Text>
 
           <View style={styles.form}>
+            {isSignUp && (
+              <>
+                <Text style={styles.label}>FULL NAME</Text>
+                <View style={styles.inputWrap}>
+                  <MaterialCommunityIcons
+                    name="account-outline"
+                    size={18}
+                    color="#94A3B8"
+                    style={styles.inputIcon}
+                  />
+                  <TextInput
+                    value={fullName}
+                    onChangeText={setFullName}
+                    autoCapitalize="words"
+                    autoComplete="name"
+                    placeholder="Amina Bello"
+                    placeholderTextColor="#94A3B8"
+                    style={styles.input}
+                  />
+                </View>
+              </>
+            )}
+
             <Text style={styles.label}>EMAIL</Text>
             <View style={styles.inputWrap}>
               <MaterialCommunityIcons
@@ -93,7 +150,7 @@ export function SignInScreen() {
                 onChangeText={setPassword}
                 secureTextEntry={!showPassword}
                 autoComplete="password"
-                placeholder="Your password"
+                placeholder={isSignUp ? 'At least 6 characters' : 'Your password'}
                 placeholderTextColor="#94A3B8"
                 style={styles.input}
                 onSubmitEditing={handleSignIn}
@@ -114,6 +171,13 @@ export function SignInScreen() {
               <View style={styles.errorBox}>
                 <MaterialCommunityIcons name="alert-circle-outline" size={15} color="#DC2626" />
                 <Text style={styles.errorText}>{error}</Text>
+              </View>
+            ) : null}
+
+            {notice ? (
+              <View style={styles.noticeBox}>
+                <MaterialCommunityIcons name="check-circle-outline" size={15} color="#00B875" />
+                <Text style={styles.noticeText}>{notice}</Text>
               </View>
             ) : null}
 
@@ -138,15 +202,19 @@ export function SignInScreen() {
                     styles.signInText,
                     { color: canSubmit ? '#FFFFFF' : '#94A3B8' },
                   ]}>
-                  Sign In
+                  {isSignUp ? 'Create Account' : 'Sign In'}
                 </Text>
               )}
             </Pressable>
           </View>
 
-          <Text style={styles.footer}>
-            Accounts are created by your KoraKey administrator
-          </Text>
+          <Pressable onPress={() => switchMode(isSignUp ? 'signin' : 'signup')} hitSlop={8}>
+            <Text style={styles.footer}>
+              {isSignUp
+                ? 'Already have an account? Sign in'
+                : 'New vendor? Create an account'}
+            </Text>
+          </Pressable>
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -223,6 +291,18 @@ const styles = StyleSheet.create({
     marginTop: 14,
   },
   errorText: { flex: 1, color: '#DC2626', fontSize: 13 },
+  noticeBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(0, 184, 117, 0.08)',
+    borderColor: 'rgba(0, 184, 117, 0.35)',
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 10,
+    marginTop: 14,
+  },
+  noticeText: { flex: 1, color: '#00B875', fontSize: 13 },
   signInBtn: {
     marginTop: 22,
     borderRadius: 12,

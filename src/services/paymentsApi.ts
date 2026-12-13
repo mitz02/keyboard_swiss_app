@@ -20,10 +20,14 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
   const token = await getAccessToken();
   if (!token) throw new ApiError(401, 'Not signed in');
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+
   let res: Response;
   try {
     res = await fetch(`${API_URL}${path}`, {
       ...options,
+      signal: controller.signal,
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
@@ -31,7 +35,12 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
       },
     });
   } catch {
-    throw new ApiError(0, 'Network error — check your connection');
+    throw new ApiError(
+      0,
+      'Server unreachable (timed out) — check your network; a VPN like WARP may be required',
+    );
+  } finally {
+    clearTimeout(timer);
   }
 
   let body: unknown = null;
@@ -50,6 +59,13 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
   }
 
   return body as T;
+}
+
+export async function registerPushToken(expoPushToken: string): Promise<void> {
+  await apiFetch('/api/notifications/register', {
+    method: 'POST',
+    body: JSON.stringify({ expoPushToken }),
+  });
 }
 
 // ---------------------------------------------------------------------------

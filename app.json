@@ -12,6 +12,7 @@
     },
     "android": {
       "package": "com.korakey.vendorassistant",
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#0F172A",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -35,7 +36,14 @@
         }
       ],
       "expo-sharing",
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-notifications",
+        {
+          "color": "#25C16F",
+          "defaultChannel": "payments"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

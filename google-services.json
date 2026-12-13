@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "617696467751",
+    "project_id": "korakey-4db93",
+    "storage_bucket": "korakey-4db93.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:617696467751:android:dab5acb8b3425d9b7ca702",
+        "android_client_info": {
+          "package_name": "com.korakey.vendorassistant"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCGqabAOug2FgGAv412KSWCEdy6AYV2KAc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:617696467751:android:14de7723184f99de7ca702",
+        "android_client_info": {
+          "package_name": "com.mallysync.korakey"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCGqabAOug2FgGAv412KSWCEdy6AYV2KAc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

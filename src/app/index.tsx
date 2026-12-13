@@ -25,8 +25,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { KeyboardView } from '@/components/keyboard/KeyboardView';
+import { PaymentToast } from '@/components/PaymentToast';
 import { StarterOnboardingModal } from '@/components/onboarding/StarterOnboardingModal';
 import { SignInScreen } from '@/components/auth/SignInScreen';
+import { useIncomingPayments, type IncomingPayment } from '@/hooks/useIncomingPayments';
+import { registerForPushNotifications } from '@/services/pushNotifications';
 import { KEYBOARD_THEMES } from '@/constants/keyboardTheme';
 import {
   computeAvailability,
@@ -65,6 +68,7 @@ import {
   saveKeyboardSettings,
 } from '@/services/settingsService';
 import { supabase } from '@/services/supabase';
+import { ensureVendorProfile } from '@/services/vendorProfile';
 import {
   ChatMessage,
   ClipboardEntry,
@@ -197,6 +201,10 @@ export default function KeyboardPrototypeScreen() {
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
+  const [userId, setUserId] = useState<string | null>(null);
+  const [incomingPayment, setIncomingPayment] = useState<IncomingPayment | null>(
+    null,
+  );
   const lastSuggestionsRef = useRef<PredictionCandidate[]>([]);
 
   useEffect(() => {
@@ -204,16 +212,33 @@ export default function KeyboardPrototypeScreen() {
     void supabase.auth.getSession().then(({ data }) => {
       if (!mounted) return;
       setSignedIn(Boolean(data.session));
+      setUserId(data.session?.user.id ?? null);
       setAuthReady(true);
+      if (data.session) {
+        void ensureVendorProfile();
+        void registerForPushNotifications();
+      }
     });
     const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (mounted) setSignedIn(Boolean(session));
+      if (mounted) {
+        setSignedIn(Boolean(session));
+        setUserId(session?.user.id ?? null);
+        if (session) {
+          void ensureVendorProfile();
+          void registerForPushNotifications();
+        }
+      }
     });
     return () => {
       mounted = false;
       sub.subscription.unsubscribe();
     };
   }, []);
+
+  const announceIncomingPayment = useCallback((payment: IncomingPayment) => {
+    setIncomingPayment(payment);
+  }, []);
+  useIncomingPayments(signedIn ? userId : null, announceIncomingPayment);
 
   useEffect(() => {
     if (SHOW_STARTER_ONBOARDING) {
@@ -1217,6 +1242,17 @@ export default function KeyboardPrototypeScreen() {
           onComplete={() => {
             setShowOnboarding(false);
             void AsyncStorage.setItem('korakey_onboarding_done_v1', 'true');
+          }}
+        />
+
+        {/* Money-received popup — own Modal so it floats above every panel */}
+        <PaymentToast
+          payment={incomingPayment}
+          palette={palette}
+          onDismiss={() => setIncomingPayment(null)}
+          onOpenWallet={() => {
+            setIncomingPayment(null);
+            setActivePanel('wallet');
           }}
         />
 
