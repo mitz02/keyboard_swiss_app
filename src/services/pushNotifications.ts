@@ -1,7 +1,7 @@
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
 import Constants from 'expo-constants';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { registerPushToken } from './paymentsApi';
 
 Notifications.setNotificationHandler({
@@ -78,14 +78,30 @@ async function doRegister(): Promise<string | null> {
     return null;
   }
 
+  const registered: string[] = [];
+
+  // 1. Register raw native FCM/APNs device token (works directly with FCM v1, no exp.host needed).
+  if (Platform.OS === 'android') {
+    const fcmResult = await withRetry(async () => {
+      const deviceToken = await Notifications.getDevicePushTokenAsync();
+      const raw = typeof deviceToken.data === 'string' ? deviceToken.data : '';
+      if (!raw) throw new Error('Empty device push token');
+      const tagged = `fcm:${raw}`;
+      await registerPushToken(tagged);
+      console.log('[push] FCM device token registered with backend OK');
+      return tagged;
+    }, 2);
+    if (fcmResult) registered.push(fcmResult);
+  }
+
+  // 2. Also register Expo push token if projectId is available.
   const projectId = resolveProjectId();
   if (!projectId) {
     console.warn('[push] no projectId resolved from Constants');
-    return null;
+    return registered[0] ?? null;
   }
-  console.log('[push] projectId:', projectId);
 
-  return withRetry(async () => {
+  const expoResult = await withRetry(async () => {
     const { data: token } = await Notifications.getExpoPushTokenAsync({
       projectId,
     });
@@ -94,11 +110,14 @@ async function doRegister(): Promise<string | null> {
     console.log('[push] token registered with backend OK');
     return token;
   }, 3);
+  if (expoResult) registered.push(expoResult);
+
+  return registered[0] ?? null;
 }
 
 /**
- * Ask for push permission, fetch the Expo push token, and register it with the
- * backend so payment webhooks can reach this device.
+ * Ask for push permission, fetch the Expo + FCM push tokens, and register them
+ * with the backend so payment webhooks can reach this device.
  *
  * Idempotent and retryable: concurrent calls share one attempt, and a failed
  * attempt does not block later calls (e.g. after the network returns).
@@ -113,15 +132,25 @@ export async function registerForPushNotifications(): Promise<string | null> {
 }
 
 /**
- * Re-register whenever FCM rotates the underlying push token. Browsers/devices
- * can roll tokens while the app is running; without this the backend keeps an
- * expired token and pushes silently fail until the next cold start.
+ * Re-register whenever FCM rotates the underlying push token, or when the app
+ * returns to the foreground (e.g. after the user enables notifications in OS settings).
  */
 export function subscribeToPushTokenRefresh(): () => void {
   if (Platform.OS === 'web' || tokenRefreshSub) return () => {};
-  tokenRefreshSub = Notifications.addPushTokenListener(() => {
+  const sub = Notifications.addPushTokenListener(() => {
     void registerForPushNotifications();
   });
+  const appSub = AppState.addEventListener('change', (state) => {
+    if (state === 'active') {
+      void registerForPushNotifications();
+    }
+  });
+  tokenRefreshSub = {
+    remove: () => {
+      sub.remove();
+      appSub.remove();
+    },
+  };
   return () => {
     tokenRefreshSub?.remove();
     tokenRefreshSub = null;

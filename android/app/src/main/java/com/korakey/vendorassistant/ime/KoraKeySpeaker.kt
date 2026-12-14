@@ -78,3 +78,20 @@ class KoraKeySpeaker(context: Context) {
         ready = false
     }
 }
+
+/**
+ * Process-wide speaker used by [KoraKeyFirebaseMessagingService] when a payment
+ * arrives while the app is backgrounded, locked, or the keyboard is closed.
+ */
+object KoraKeyBackgroundSpeaker {
+    @Volatile private var speaker: KoraKeySpeaker? = null
+    private val lock = Any()
+
+    fun speak(context: Context, text: String) {
+        if (text.isBlank()) return
+        val instance = speaker ?: synchronized(lock) {
+            speaker ?: KoraKeySpeaker(context.applicationContext).also { speaker = it }
+        }
+        instance.speak(text)
+    }
+}

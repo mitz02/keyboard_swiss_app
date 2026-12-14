@@ -74,6 +74,13 @@
       </intent-filter>
     </receiver>
     <service
+        android:name=".ime.KoraKeyFirebaseMessagingService"
+        android:exported="false">
+      <intent-filter android:priority="1">
+        <action android:name="com.google.firebase.MESSAGING_EVENT" />
+      </intent-filter>
+    </service>
+    <service
         android:name=".ime.KoraKeyInputMethodService"
         android:label="@string/ime_name"
         android:exported="true"
