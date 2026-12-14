@@ -13,6 +13,7 @@ import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.korakey.vendorassistant.ime.KoraKeyInputMethodService
 import com.korakey.vendorassistant.ime.KoraKeyPrefs
+import com.korakey.vendorassistant.ime.KoraPaymentSession
 
 class KoraKeyBridgeModule(
     private val reactContext: ReactApplicationContext
@@ -143,6 +144,43 @@ class KoraKeyBridgeModule(
             promise.resolve(true)
         } catch (e: Exception) {
             promise.reject("SYNC_REPLIES_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
+    fun syncPaymentSession(
+        vendorId: String,
+        accessToken: String,
+        refreshToken: String,
+        supabaseUrl: String,
+        anonKey: String,
+        promise: Promise
+    ) {
+        try {
+            KoraKeyPrefs.savePaymentSession(
+                reactContext,
+                KoraPaymentSession(
+                    vendorId = vendorId,
+                    accessToken = accessToken,
+                    refreshToken = refreshToken,
+                    supabaseUrl = supabaseUrl,
+                    anonKey = anonKey,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("SYNC_PAYMENT_SESSION_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
+    fun clearPaymentSession(promise: Promise) {
+        try {
+            KoraKeyPrefs.clearPaymentSession(reactContext)
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("CLEAR_PAYMENT_SESSION_ERROR", e.message, e)
         }
     }
 }

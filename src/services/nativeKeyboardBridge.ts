@@ -21,6 +21,14 @@ interface KoraKeyBridgeInterface {
   syncSettings(settingsJson: string): Promise<boolean>;
   syncProducts(productsJson: string): Promise<boolean>;
   syncQuickReplies(quickRepliesJson: string): Promise<boolean>;
+  syncPaymentSession(
+    vendorId: string,
+    accessToken: string,
+    refreshToken: string,
+    supabaseUrl: string,
+    anonKey: string,
+  ): Promise<boolean>;
+  clearPaymentSession(): Promise<boolean>;
 }
 
 const nativeBridge: KoraKeyBridgeInterface | undefined =
@@ -108,6 +116,40 @@ export async function syncQuickRepliesToNative(
   if (!nativeBridge) return;
   try {
     await nativeBridge.syncQuickReplies(JSON.stringify(replies));
+  } catch {
+    // Non-fatal
+  }
+}
+
+/**
+ * Mirror the signed-in vendor's Supabase session into the keyboard so its
+ * native poller can surface new payments while the vendor types in another app.
+ */
+export async function syncPaymentSessionToNative(session: {
+  vendorId: string;
+  accessToken: string;
+  refreshToken: string;
+  supabaseUrl: string;
+  anonKey: string;
+}): Promise<void> {
+  if (!nativeBridge) return;
+  try {
+    await nativeBridge.syncPaymentSession(
+      session.vendorId,
+      session.accessToken,
+      session.refreshToken,
+      session.supabaseUrl,
+      session.anonKey,
+    );
+  } catch {
+    // Non-fatal
+  }
+}
+
+export async function clearPaymentSessionFromNative(): Promise<void> {
+  if (!nativeBridge) return;
+  try {
+    await nativeBridge.clearPaymentSession();
   } catch {
     // Non-fatal
   }

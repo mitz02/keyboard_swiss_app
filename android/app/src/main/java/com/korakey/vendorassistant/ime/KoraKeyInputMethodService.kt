@@ -67,41 +67,7 @@ class KoraKeyInputMethodService : InputMethodService() {
         val amountNaira: Int
     )
 
-    private data class IncomingAlertMessage(
-        val id: String,
-        val sender: String,
-        val amountText: String?,
-        val body: String,
-        val time: String,
-        var unread: Boolean = true
-    )
-
-    private val incomingMessages = mutableListOf(
-        IncomingAlertMessage(
-            id = "msg-1",
-            sender = "Amina S. • GTBank",
-            amountText = "+₦45,000",
-            body = "Credit Alert: ₦45,000.00 received for Structured Leather Bag.",
-            time = "Just now",
-            unread = true
-        ),
-        IncomingAlertMessage(
-            id = "msg-2",
-            sender = "Chidi O. • OPay",
-            amountText = "+₦18,500",
-            body = "Transfer of ₦18,500.00 arrived in your KoraKeys wallet.",
-            time = "4m ago",
-            unread = true
-        ),
-        IncomingAlertMessage(
-            id = "msg-3",
-            sender = "Maggies Boutique",
-            amountText = null,
-            body = "Hi! Is the Ankara Heritage Tote still available in Abuja?",
-            time = "18m ago",
-            unread = false
-        )
-    )
+    private val incomingMessages = mutableListOf<KoraAlertMessage>()
 
     private var vendorPanels: KoraKeyVendorPanels? = null
     private var predictionEngine: KoraPredictionEngine? = null
@@ -136,6 +102,8 @@ class KoraKeyInputMethodService : InputMethodService() {
     private var lastShiftTapMs = 0L
     private val mainHandler = Handler(Looper.getMainLooper())
     private var repeatDeleteRunnable: Runnable? = null
+    private var speaker: KoraKeySpeaker? = null
+    private var autoTeaserPending = false
 
     private var selectedProduct: KoraProduct? = null
     private var catalogueSelectMode = false
@@ -206,6 +174,9 @@ class KoraKeyInputMethodService : InputMethodService() {
 
     override fun onCreateInputView(): View {
         settings = KoraKeyPrefs.getSettings(this)
+        incomingMessages.clear()
+        incomingMessages.addAll(KoraKeyPrefs.getIncomingAlerts(this))
+        if (speaker == null) speaker = KoraKeySpeaker(this)
         if (predictionEngine == null) {
             predictionEngine = KoraPredictionEngine(this).apply {
                 syncPersonalAndProducts(settings.personalDictionary, KoraKeyPrefs.getProducts(this@KoraKeyInputMethodService))
@@ -410,15 +381,23 @@ class KoraKeyInputMethodService : InputMethodService() {
         rebuildAll()
         rootLayout?.let { ViewCompat.requestApplyInsets(it) }
         showFloatingMessageTeaser()
+        startPaymentSync()
     }
 
     override fun onWindowShown() {
         super.onWindowShown()
         mainHandler.postDelayed({ showFloatingMessageTeaser() }, 180L)
+        startPaymentSync()
+    }
+
+    override fun onWindowHidden() {
+        super.onWindowHidden()
+        KoraKeyPaymentSync.stop()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        KoraKeyPaymentSync.stop()
         stopRepeatDelete()
         stopSilenceWatcher()
         stopVoiceRecognition()
@@ -426,10 +405,54 @@ class KoraKeyInputMethodService : InputMethodService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        KoraKeyPaymentSync.stop()
+        speaker?.shutdown()
+        speaker = null
         stopRepeatDelete()
         stopSilenceWatcher()
         speechRecognizer?.destroy()
         speechRecognizer = null
+    }
+
+    private fun startPaymentSync() {
+        KoraKeyPaymentSync.start(this) { event ->
+            mainHandler.post { onIncomingPayment(event) }
+        }
+    }
+
+    private fun onIncomingPayment(event: KoraPaymentEvent) {
+        if (incomingMessages.any { it.id == event.reference }) return
+        val formatted = NumberFormat.getIntegerInstance(Locale("en", "NG")).format(event.amountNaira)
+        val sender = event.sender.trim().ifBlank { "Bank transfer" }
+        incomingMessages.add(
+            0,
+            KoraAlertMessage(
+                id = event.reference,
+                sender = sender,
+                amountText = "+₦$formatted",
+                body = "Credit Alert: ₦$formatted.00 received from $sender.",
+                time = "Just now",
+                unread = true
+            )
+        )
+        while (incomingMessages.size > 50) {
+            incomingMessages.removeAt(incomingMessages.size - 1)
+        }
+        KoraKeyPrefs.saveIncomingAlerts(this, incomingMessages)
+
+        if (rootLayout == null) return
+        updateFloatingMessageBadge(KoraKeyTheme.paletteFor(settings.theme))
+        when (activePanel) {
+            PanelId.MESSAGES -> rebuildAll()
+            PanelId.NONE -> {
+                autoTeaserPending = true
+                showFloatingMessageTeaser()
+            }
+            else -> Unit
+        }
+        val words = NumberFormat.getIntegerInstance(Locale("en", "NG")).format(event.amountNaira)
+        val who = if (event.sender.isBlank()) "" else " from $sender"
+        speaker?.speak("You received $words naira$who")
     }
 
     private fun isPasswordOrSensitive(inputClass: Int, variation: Int): Boolean {
@@ -2590,7 +2613,9 @@ class KoraKeyInputMethodService : InputMethodService() {
     private fun showFloatingMessageTeaser() {
         val teaser = floatingMsgTeaser ?: return
         mainHandler.removeCallbacks(hideTeaserRunnable)
-        if (!teaserPopupEnabled) {
+        val allowPopup = teaserPopupEnabled || autoTeaserPending
+        autoTeaserPending = false
+        if (!allowPopup) {
             teaser.visibility = View.GONE
             floatingMsgTeaserClose?.visibility = View.GONE
             return
@@ -2739,7 +2764,11 @@ class KoraKeyInputMethodService : InputMethodService() {
         }
         val unreadCount = incomingMessages.count { it.unread }
         topBar.addView(TextView(this).apply {
-            text = if (unreadCount > 0) "$unreadCount unread alert(s)" else "All messages read"
+            text = when {
+                incomingMessages.isEmpty() -> "No alerts yet"
+                unreadCount > 0 -> "$unreadCount unread alert(s)"
+                else -> "All messages read"
+            }
             textSize = 11.5f
             setTextColor(palette.textMuted)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -2754,11 +2783,23 @@ class KoraKeyInputMethodService : InputMethodService() {
                 background = KoraKeyTheme.roundedBox(this@KoraKeyInputMethodService, palette.accent, radiusDp = 7f)
                 setOnClickListener {
                     incomingMessages.forEach { it.unread = false }
+                    KoraKeyPrefs.saveIncomingAlerts(this@KoraKeyInputMethodService, incomingMessages)
                     rebuildAll()
                 }
             })
         }
         body.addView(topBar)
+
+        if (incomingMessages.isEmpty()) {
+            body.addView(TextView(this).apply {
+                text = "No alerts yet — new customer payments will appear here automatically."
+                textSize = 12.5f
+                setTextColor(palette.textMuted)
+                gravity = Gravity.CENTER
+                setPadding(dp(22f), dp(30f), dp(22f), dp(30f))
+            })
+            return
+        }
 
         val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, panelHeightPx() - dp(80f))
@@ -2782,6 +2823,7 @@ class KoraKeyInputMethodService : InputMethodService() {
                 setOnClickListener {
                     if (msg.unread) {
                         msg.unread = false
+                        KoraKeyPrefs.saveIncomingAlerts(this@KoraKeyInputMethodService, incomingMessages)
                         rebuildAll()
                     }
                 }
@@ -2837,6 +2879,7 @@ class KoraKeyInputMethodService : InputMethodService() {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6f) }
                 setOnClickListener {
                     msg.unread = false
+                    KoraKeyPrefs.saveIncomingAlerts(this@KoraKeyInputMethodService, incomingMessages)
                     insertTextAndReturn(
                         if (msg.amountText != null) "Payment of ${msg.amountText.removePrefix("+")} received, thank you! 🙏"
                         else "Thanks for reaching out! How can I help?"
@@ -2855,6 +2898,7 @@ class KoraKeyInputMethodService : InputMethodService() {
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     setOnClickListener {
                         msg.unread = false
+                        KoraKeyPrefs.saveIncomingAlerts(this@KoraKeyInputMethodService, incomingMessages)
                         activePanel = PanelId.RECEIPT
                         rebuildAll()
                     }

@@ -29,7 +29,12 @@ import { PaymentToast } from '@/components/PaymentToast';
 import { StarterOnboardingModal } from '@/components/onboarding/StarterOnboardingModal';
 import { SignInScreen } from '@/components/auth/SignInScreen';
 import { useIncomingPayments, type IncomingPayment } from '@/hooks/useIncomingPayments';
-import { registerForPushNotifications } from '@/services/pushNotifications';
+import {
+  registerForPushNotifications,
+  subscribeToPushTokenRefresh,
+} from '@/services/pushNotifications';
+import { subscribeToPaymentNotifications } from '@/services/paymentNotifications';
+import { startPaymentSessionSync } from '@/services/paymentSessionSync';
 import { KEYBOARD_THEMES } from '@/constants/keyboardTheme';
 import {
   computeAvailability,
@@ -239,6 +244,19 @@ export default function KeyboardPrototypeScreen() {
     setIncomingPayment(payment);
   }, []);
   useIncomingPayments(signedIn ? userId : null, announceIncomingPayment);
+
+  // Pushes arriving while the app is open (or tapped from the shade) drive the
+  // same toast + voice as realtime/poll — otherwise they'd only show a banner.
+  useEffect(
+    () => subscribeToPaymentNotifications(announceIncomingPayment),
+    [announceIncomingPayment],
+  );
+
+  // Re-register the push token if FCM rotates it mid-session.
+  useEffect(() => subscribeToPushTokenRefresh(), []);
+
+  // Feed the keyboard's native poller the Supabase session it needs.
+  useEffect(() => startPaymentSessionSync(), []);
 
   useEffect(() => {
     if (SHOW_STARTER_ONBOARDING) {

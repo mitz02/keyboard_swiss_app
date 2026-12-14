@@ -18,6 +18,30 @@ data class KoraKeySettingsData(
     val personalDictionary: List<String> = listOf("Ankara", "Lekki", "Abuja", "Opay", "Moniepoint", "₦")
 )
 
+/** A real credit alert shown in the keyboard's Messages panel. */
+data class KoraAlertMessage(
+    val id: String,
+    val sender: String,
+    val amountText: String? = null,
+    val body: String,
+    val time: String,
+    var unread: Boolean = true
+)
+
+/** The signed-in vendor's Supabase session, mirrored for the native keyboard poller. */
+data class KoraPaymentSession(
+    val vendorId: String = "",
+    val accessToken: String = "",
+    val refreshToken: String = "",
+    val supabaseUrl: String = "",
+    val anonKey: String = "",
+    val updatedAt: Long = 0L
+) {
+    val isUsable: Boolean
+        get() = vendorId.isNotBlank() && accessToken.isNotBlank() &&
+            supabaseUrl.isNotBlank() && anonKey.isNotBlank()
+}
+
 data class KoraProduct(
     val id: String,
     val name: String,
@@ -98,6 +122,9 @@ object KoraKeyPrefs {
     private const val KEY_PENDING_PROD_ID = "pending_selected_prod_id"
     private const val KEY_VOICE_DRAFT = "voice_draft_text"
     private const val KEY_FLYER_DATA = "flyer_data_json"
+    private const val KEY_ALERTS = "incoming_alerts_json"
+    private const val KEY_SEEN_PAYMENT_REF = "seen_payment_ref"
+    private const val KEY_PAYMENT_SESSION = "payment_session_json"
 
     private fun prefs(context: Context): SharedPreferences {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -541,8 +568,92 @@ object KoraKeyPrefs {
     }
 
     fun consumePendingQrScan(context: Context): String? {
-        val raw = prefs(context).getString("pending_qr_scan", null) ?: return null
-        prefs(context).edit().remove("pending_qr_scan").apply()
+        val raw = prefs(context).getString("pending_qr_scan", null)
+        if (raw != null) prefs(context).edit().remove("pending_qr_scan").apply()
         return raw
+    }
+
+    // -----------------------------------------------------------------------
+    // Payment alerts (populated natively by KoraKeyPaymentSync)
+    // -----------------------------------------------------------------------
+
+    fun getIncomingAlerts(context: Context): List<KoraAlertMessage> {
+        val raw = prefs(context).getString(KEY_ALERTS, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val list = mutableListOf<KoraAlertMessage>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val amount = if (o.isNull("amountText")) null else o.optString("amountText", "")
+                list.add(
+                    KoraAlertMessage(
+                        id = o.optString("id"),
+                        sender = o.optString("sender"),
+                        amountText = amount,
+                        body = o.optString("body"),
+                        time = o.optString("time", ""),
+                        unread = o.optBoolean("unread", false)
+                    )
+                )
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveIncomingAlerts(context: Context, alerts: List<KoraAlertMessage>) {
+        val arr = JSONArray()
+        for (a in alerts.take(50)) {
+            arr.put(JSONObject().apply {
+                put("id", a.id)
+                put("sender", a.sender)
+                put("amountText", a.amountText ?: JSONObject.NULL)
+                put("body", a.body)
+                put("time", a.time)
+                put("unread", a.unread)
+            })
+        }
+        prefs(context).edit().putString(KEY_ALERTS, arr.toString()).apply()
+    }
+
+    fun getSeenPaymentRef(context: Context): String =
+        prefs(context).getString(KEY_SEEN_PAYMENT_REF, "") ?: ""
+
+    fun saveSeenPaymentRef(context: Context, reference: String) {
+        prefs(context).edit().putString(KEY_SEEN_PAYMENT_REF, reference).apply()
+    }
+
+    fun getPaymentSession(context: Context): KoraPaymentSession {
+        val raw = prefs(context).getString(KEY_PAYMENT_SESSION, null) ?: return KoraPaymentSession()
+        return try {
+            val o = JSONObject(raw)
+            KoraPaymentSession(
+                vendorId = o.optString("vendorId", ""),
+                accessToken = o.optString("accessToken", ""),
+                refreshToken = o.optString("refreshToken", ""),
+                supabaseUrl = o.optString("supabaseUrl", ""),
+                anonKey = o.optString("anonKey", ""),
+                updatedAt = o.optLong("updatedAt", 0L)
+            )
+        } catch (_: Exception) {
+            KoraPaymentSession()
+        }
+    }
+
+    fun savePaymentSession(context: Context, session: KoraPaymentSession) {
+        val o = JSONObject().apply {
+            put("vendorId", session.vendorId)
+            put("accessToken", session.accessToken)
+            put("refreshToken", session.refreshToken)
+            put("supabaseUrl", session.supabaseUrl)
+            put("anonKey", session.anonKey)
+            put("updatedAt", session.updatedAt)
+        }
+        prefs(context).edit().putString(KEY_PAYMENT_SESSION, o.toString()).apply()
+    }
+
+    fun clearPaymentSession(context: Context) {
+        prefs(context).edit().remove(KEY_PAYMENT_SESSION).apply()
     }
 }

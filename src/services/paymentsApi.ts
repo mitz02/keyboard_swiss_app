@@ -1,6 +1,6 @@
 import { getAccessToken } from './supabase';
 
-const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'https://korakey-backend.vercel.app').replace(
+const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'https://korakey-backend.netlify.app').replace(
   /\/$/,
   '',
 );
